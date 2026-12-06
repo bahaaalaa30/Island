@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#22332f" />
+    <title>الجزيرة</title>
+    <link rel="stylesheet" href="app.css" />
+    <style>html,body{margin:0;height:100%;background:#eef0e8}</style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="boot-error" style="display:none;position:fixed;inset:0;background:#eef0e8;color:#22332f;font:16px/1.6 sans-serif;padding:22px;z-index:99999;overflow:auto;direction:rtl">
+      <h2 style="margin:0 0 12px;font-size:19px">اللعبة مش راضية تشتغل</h2>
+      <p id="boot-msg" style="margin:0 0 12px;word-break:break-word;font-size:14px;opacity:.85"></p>
+      <p style="margin:0;font-size:14px;opacity:.7">اقفل التطبيق وافتحه تاني. لو المشكلة فضلت، ابعتلي صورة الشاشة دي.</p>
+    </div>
+    <script>
+      (function () {
+        var shown = false;
+        function show(msg) {
+          if (shown) return;
+          shown = true;
+          var box = document.getElementById('boot-error');
+          var m = document.getElementById('boot-msg');
+          if (box && m) { m.textContent = String(msg || 'خطأ غير معروف'); box.style.display = 'block'; }
+        }
+        window.__islandBootError = show;
+        window.addEventListener('error', function (e) {
+          var t = e && e.message ? e.message : 'خطأ في التحميل';
+          if (e && e.target && e.target.tagName === 'SCRIPT') t = 'ملف اللعبة مش بيتحمّل';
+          show(t);
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e && e.reason;
+          show(r && r.message ? r.message : String(r || 'خطأ غير معروف'));
+        });
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          if (!root || root.children.length === 0) show('الصفحة فتحت بس اللعبة مش ظاهرة.');
+        }, 8000);
+      })();
+    </script>
+    <script defer src="app.js"></script>
+  </body>
+</html>
