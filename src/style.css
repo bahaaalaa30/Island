@@ -543,3 +543,51 @@ body { background: var(--ds-page); }
     .island-3d-title strong { font-size: 19px; }
     .island-3d-hint { max-width: 42%; line-height: 1.5; }
 }
+
+
+/* 3D world movement controls */
+.island-3d-controls {
+    position: absolute;
+    inset-inline-start: 18px;
+    bottom: max(76px, calc(env(safe-area-inset-bottom) + 64px));
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    direction: ltr;
+    pointer-events: none;
+}
+.island-3d-stick {
+    width: 112px;
+    height: 112px;
+    border: 1px solid rgba(255,255,255,.42);
+    border-radius: 50%;
+    background: rgba(7,35,43,.42);
+    box-shadow: inset 0 0 24px rgba(255,255,255,.08), 0 4px 18px rgba(0,0,0,.22);
+    display: grid;
+    place-items: center;
+    touch-action: none;
+    pointer-events: auto;
+}
+.island-3d-stick-knob {
+    width: 43px;
+    height: 43px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.72);
+    background: rgba(238,239,216,.78);
+    box-shadow: 0 3px 10px rgba(0,0,0,.25);
+    pointer-events: none;
+}
+.island-3d-control-help {
+    max-width: 140px;
+    color: rgba(255,255,255,.92);
+    font-size: 12px;
+    line-height: 1.5;
+    text-shadow: 0 2px 8px rgba(0,0,0,.7);
+    direction: rtl;
+}
+@media (max-width: 520px) {
+    .island-3d-controls { inset-inline-start: 12px; bottom: max(74px, calc(env(safe-area-inset-bottom) + 62px)); }
+    .island-3d-stick { width: 100px; height: 100px; }
+    .island-3d-stick-knob { width: 40px; height: 40px; }
+    .island-3d-control-help { max-width: 108px; font-size: 10px; }
+}
