@@ -117,7 +117,7 @@ export function Island3DPreview({ onClose }: { onClose: () => void }) {
     const mvpLoc=gl.getUniformLocation(program,'uMvp'), modelLoc=gl.getUniformLocation(program,'uModel');
     const model=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
     gl.uniformMatrix4fv(modelLoc,false,model);
-    gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.clearColor(.035,.22,.31,1);
+    gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.035,.22,.31,1);
     let raf=0, start=performance.now();
     const draw=(now:number)=>{
       const dpr=Math.min(1.6,window.devicePixelRatio||1),w=Math.max(1,Math.floor(canvas.clientWidth*dpr)),h=Math.max(1,Math.floor(canvas.clientHeight*dpr));
