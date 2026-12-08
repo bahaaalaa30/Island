@@ -496,6 +496,8 @@ function KnifeIcon() {
 
 export function App() {
     const [show3DPreview, setShow3DPreview] = useState(false);
+    const show3DRef = useRef(false);
+    show3DRef.current = show3DPreview;
     const saved = useRef<SaveData | null>(loadSave()).current;
     const [inv, setInv] = useState(saved ? saved.inv : { flint: 0, pyrite: 0, grass: 0, leaves: 0 });
     const [step, setStep] = useState(saved ? saved.step : 1);
@@ -1006,6 +1008,7 @@ export function App() {
             down = null;
         };
         const onKey = (e: KeyboardEvent) => {
+            if (show3DRef.current) return;
             const k = e.key;
             if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd'].includes(k)) {
                 keys.add(k);
@@ -1939,16 +1942,7 @@ export function App() {
     }, []);
 
     const nearNode = ALL_NODES.find((n) => n.id === near) || null;
-    const sceneSourceNodes = game.current?.nodes || ALL_NODES;
-    const sceneNodes = useMemo(
-        () => sceneSourceNodes.filter((n) =>
-            (n.lvl === undefined || n.lvl === 0 || n.lvl === lvl || doneLv.includes(n.lvl))
-            && Math.hypot(n.x - CENTER.x, n.y - CENTER.y) < 1550
-        ),
-        [sceneSourceNodes, lvl, doneLv, inv, inv2, herb, gatherHits, step, near],
-    );
-    const sceneInteract = useCallback((id: string) => act(id), [act]);
-    const sceneMove = useCallback((x: number, y: number) => game.current?.syncPosition(x, y), []);
+
 
     const drink = () => {
         setNeeds((n) => ({ ...n, water: 100 }));
@@ -2141,6 +2135,17 @@ export function App() {
         }
         say(node.note, 'ok');
     };
+
+    const sceneSourceNodes = game.current?.nodes || ALL_NODES;
+    const sceneNodes = useMemo(
+        () => sceneSourceNodes.filter((n) =>
+            (n.lvl === undefined || n.lvl === 0 || n.lvl === lvl || doneLv.includes(n.lvl))
+            && Math.hypot(n.x - CENTER.x, n.y - CENTER.y) < 1550
+        ),
+        [sceneSourceNodes, lvl, doneLv, inv, inv2, herb, gatherHits, step, near],
+    );
+    const sceneInteract = useCallback((id: string) => act(id), [act]);
+    const sceneMove = useCallback((x: number, y: number) => game.current?.syncPosition(x, y), []);
 
     const strike = () => {
         // بنحكم على نفس الرقم اللي اللاعب شايفه على الشاشة مش على قيمة المؤشر الداخلية،
