@@ -2777,7 +2777,7 @@ export function App() {
         <div className={`isl-app${bigText ? ' is-big' : ''}${calm ? ' is-calm' : ''}${!introSeen ? ' is-intro' : ''}${panel ? ' is-sheet' : ''}`} lang="ar" dir="rtl">
             <div className="isl-frame" ref={wrapRef}>
                 <canvas ref={canvasRef} className="isl-canvas" />
-                <button type="button" className="isl-3d-launch" onClick={() => setShow3DPreview(true)}>جرّب شكل 3D</button>
+                <button type="button" className="isl-3d-launch" onClick={() => setShow3DPreview(true)}>ادخل عالم 3D</button>
                 {show3DPreview && <Island3DPreview onClose={() => setShow3DPreview(false)} />}
                             <div className={`isl-hud${hudMin ? ' is-min' : ''}`}>
                                 <div className="isl-hud-row isl-toggle-row">
