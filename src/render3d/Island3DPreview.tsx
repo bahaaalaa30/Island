@@ -93,8 +93,22 @@ function createIslandGeometry() {
   return new Float32Array(data);
 }
 
+function createPlayerGeometry() {
+  const data:number[]=[];
+  // A simple stylized survivor: boots, tunic, arms and head.
+  addSphere(data,[0,.34,0],[.24,.34,.19],[.73,.43,.24],8,12);
+  addSphere(data,[0,.78,0],[.22,.25,.2],[.82,.65,.43],8,12);
+  addSphere(data,[-.27,.43,0],[.09,.25,.1],[.78,.58,.38],7,10);
+  addSphere(data,[.27,.43,0],[.09,.25,.1],[.78,.58,.38],7,10);
+  addSphere(data,[-.11,.08,0],[.09,.16,.11],[.18,.22,.23],7,10);
+  addSphere(data,[.11,.08,0],[.09,.16,.11],[.18,.22,.23],7,10);
+  addSphere(data,[0,1.08,0],[.19,.2,.18],[.55,.32,.2],8,12);
+  return new Float32Array(data);
+}
+
 export function Island3DPreview({ onClose }: { onClose: () => void }) {
   const canvasRef=useRef<HTMLCanvasElement>(null);
+  const stickRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const canvas=canvasRef.current; if(!canvas) return;
     const gl=canvas.getContext('webgl',{antialias:true,alpha:false,powerPreference:'high-performance'});
@@ -108,6 +122,7 @@ export function Island3DPreview({ onClose }: { onClose: () => void }) {
       if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program)||'Program link failed');
     } catch { return; }
     const vertices=createIslandGeometry(), buffer=gl.createBuffer()!;
+    const playerVertices=createPlayerGeometry(), playerBuffer=gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer); gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
     gl.useProgram(program);
     const stride=9*4, pos=gl.getAttribLocation(program,'aPosition'), normal=gl.getAttribLocation(program,'aNormal'), color=gl.getAttribLocation(program,'aColor');
@@ -118,24 +133,61 @@ export function Island3DPreview({ onClose }: { onClose: () => void }) {
     const model=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
     gl.uniformMatrix4fv(modelLoc,false,model);
     gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.035,.22,.31,1);
-    let raf=0, start=performance.now();
+    let raf=0, last=performance.now(), playerX=0, playerZ=1.2, inputX=0, inputZ=0;
+    const keys=new Set<string>();
+    const onKeyDown=(e:KeyboardEvent)=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d'].includes(e.key)){e.preventDefault();keys.add(e.key.toLowerCase());}};
+    const onKeyUp=(e:KeyboardEvent)=>keys.delete(e.key.toLowerCase());
+    window.addEventListener('keydown',onKeyDown);window.addEventListener('keyup',onKeyUp);
+    const stick=stickRef.current;
+    let dragging=false;
+    const updateStick=(e:PointerEvent)=>{
+      if(!dragging||!stick)return;
+      const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+      const dx=e.clientX-cx,dy=e.clientY-cy,max=r.width*.34,len=Math.hypot(dx,dy)||1,k=Math.min(1,max/len);
+      inputX=dx/Math.max(1,max);inputZ=dy/Math.max(1,max);
+      const knob=stick.querySelector<HTMLElement>('.island-3d-stick-knob');
+      if(knob)knob.style.transform=`translate(${dx*k}px,${dy*k}px)`;
+    };
+    const onStickDown=(e:PointerEvent)=>{dragging=true;stick?.setPointerCapture(e.pointerId);updateStick(e);};
+    const onStickMove=(e:PointerEvent)=>updateStick(e);
+    const onStickUp=()=>{dragging=false;inputX=0;inputZ=0;const knob=stick?.querySelector<HTMLElement>('.island-3d-stick-knob');if(knob)knob.style.transform='translate(0,0)';};
+    stick?.addEventListener('pointerdown',onStickDown);stick?.addEventListener('pointermove',onStickMove);stick?.addEventListener('pointerup',onStickUp);stick?.addEventListener('pointercancel',onStickUp);
     const draw=(now:number)=>{
       const dpr=Math.min(1.6,window.devicePixelRatio||1),w=Math.max(1,Math.floor(canvas.clientWidth*dpr)),h=Math.max(1,Math.floor(canvas.clientHeight*dpr));
       if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
       gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      const t=(now-start)/1000, eye:V3=[Math.sin(t*.045)*17,13,Math.cos(t*.045)*17];
-      const view=lookAt(eye,[0,0,0],[0,1,0]),proj=perspective(Math.PI/4,w/h,.1,100);
+      const dt=Math.min(.04,(now-last)/1000);last=now;
+      const keyX=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
+      const keyZ=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0);
+      const mx=inputX||keyX,mz=inputZ||keyZ,mag=Math.hypot(mx,mz)||1,speed=3.2;
+      playerX+=mx/mag*speed*dt;playerZ+=mz/mag*speed*dt;
+      const radius=Math.hypot(playerX,playerZ);if(radius>4.35){playerX=playerX/radius*4.35;playerZ=playerZ/radius*4.35;}
+      const t=now/1000, eye:V3=[playerX+Math.sin(t*.045)*14,10.5,playerZ+Math.cos(t*.045)*14];
+      const view=lookAt(eye,[playerX,.25,playerZ],[0,1,0]),proj=perspective(Math.PI/4,w/h,.1,100);
       gl.uniformMatrix4fv(mvpLoc,false,mat4Multiply(proj,view));
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);
       gl.drawArrays(gl.TRIANGLES,0,vertices.length/9);
+      gl.bindBuffer(gl.ARRAY_BUFFER,playerBuffer);gl.bufferData(gl.ARRAY_BUFFER,playerVertices,gl.STATIC_DRAW);
+      gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);
+      gl.drawArrays(gl.TRIANGLES,0,playerVertices.length/9);
       raf=requestAnimationFrame(draw);
     };
     raf=requestAnimationFrame(draw);
-    return ()=>{cancelAnimationFrame(raf);gl.deleteBuffer(buffer);gl.deleteProgram(program);};
+    return ()=>{
+      cancelAnimationFrame(raf);window.removeEventListener('keydown',onKeyDown);window.removeEventListener('keyup',onKeyUp);
+      stick?.removeEventListener('pointerdown',onStickDown);stick?.removeEventListener('pointermove',onStickMove);stick?.removeEventListener('pointerup',onStickUp);stick?.removeEventListener('pointercancel',onStickUp);
+      gl.deleteBuffer(buffer);gl.deleteBuffer(playerBuffer);gl.deleteProgram(program);
+    };
   },[]);
   return <div className="island-3d-preview">
     <canvas ref={canvasRef} aria-label="مشهد ثلاثي الأبعاد للجزيرة" />
     <div className="island-3d-title"><strong>Island 3D</strong><span>المشهد الأول · جزيرة مجهولة</span></div>
     <button type="button" className="island-3d-close" onClick={onClose}>رجوع للنسخة الحالية ×</button>
-    <div className="island-3d-hint">معاينة بصرية مستقلة · بدون تغيير أنظمة اللعب</div>
+    <div className="island-3d-controls" aria-label="أدوات الحركة">
+      <div ref={stickRef} className="island-3d-stick" aria-label="عصا تحكم للحركة"><span className="island-3d-stick-knob" /></div>
+      <span className="island-3d-control-help">حرّك الشخصية · الأسهم أو WASD</span>
+    </div>
+    <div className="island-3d-hint">نموذج حركة ثلاثي الأبعاد أولي</div>
   </div>;
 }
