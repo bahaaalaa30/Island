@@ -686,6 +686,7 @@ export function App() {
         reset: () => void;
         restock: () => void;
         syncPosition: (x: number, y: number) => void;
+        getPosition: () => { x: number; y: number };
     } | null>(null);
 
     const say = (text: string, nextTone: Tone = 'note') => {
@@ -1047,6 +1048,7 @@ export function App() {
                 }
             },
             syncPosition: (x: number, y: number) => { player.x = x; player.y = y; player.vx = 0; player.vy = 0; target = null; },
+            getPosition: () => ({ x: player.x, y: player.y }),
             restock: () => {
                 nodes.forEach((n) => {
                     if (n.lvl === live.current.lvl) n.taken = false;
@@ -2797,7 +2799,7 @@ export function App() {
             <div className="isl-frame" ref={wrapRef}>
                 <canvas ref={canvasRef} className="isl-canvas" />
                 <button type="button" className="isl-3d-launch" onClick={() => setShow3DPreview(true)}>ادخل عالم 3D</button>
-                {show3DPreview && <Island3DPreview onClose={() => setShow3DPreview(false)} nodes={sceneNodes} landmarks={LANDMARKS} playerStart={START} builtCount={built.length} onInteract={sceneInteract} onPlayerMove={sceneMove} />}
+                {show3DPreview && <Island3DPreview onClose={() => setShow3DPreview(false)} nodes={sceneNodes} landmarks={LANDMARKS} playerStart={game.current?.getPosition() || START} builtCount={built.length} onInteract={sceneInteract} onPlayerMove={sceneMove} />}
                             <div className={`isl-hud${hudMin ? ' is-min' : ''}`}>
                                 <div className="isl-hud-row isl-toggle-row">
                                     <button
