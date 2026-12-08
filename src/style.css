@@ -505,7 +505,7 @@ body { background: var(--ds-page); }
     color: #fff;
     direction: rtl;
 }
-.island-3d-preview canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; }
+.island-3d-preview canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .island-3d-title {
     position: absolute;
     top: max(18px, env(safe-area-inset-top));
@@ -548,7 +548,7 @@ body { background: var(--ds-page); }
 /* 3D world movement controls */
 .island-3d-controls {
     position: absolute;
-    inset-inline-start: 18px;
+    inset-inline-end: 18px;
     bottom: max(76px, calc(env(safe-area-inset-bottom) + 64px));
     display: flex;
     align-items: center;
@@ -586,7 +586,7 @@ body { background: var(--ds-page); }
     direction: rtl;
 }
 @media (max-width: 520px) {
-    .island-3d-controls { inset-inline-start: 12px; bottom: max(74px, calc(env(safe-area-inset-bottom) + 62px)); }
+    .island-3d-controls { inset-inline-end: 12px; bottom: max(74px, calc(env(safe-area-inset-bottom) + 62px)); }
     .island-3d-stick { width: 100px; height: 100px; }
     .island-3d-stick-knob { width: 40px; height: 40px; }
     .island-3d-control-help { max-width: 108px; font-size: 10px; }
