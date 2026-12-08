@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Island3DPreview } from './render3d/Island3DPreview';
 import { Facts, FileButton } from '@instinct/files';
 import { sourceOf, placeOf } from './game/sources';
@@ -683,6 +683,7 @@ export function App() {
         pop: (text: string, x: number, y: number) => void;
         reset: () => void;
         restock: () => void;
+        syncPosition: (x: number, y: number) => void;
     } | null>(null);
 
     const say = (text: string, nextTone: Tone = 'note') => {
@@ -1042,6 +1043,7 @@ export function App() {
                     });
                 }
             },
+            syncPosition: (x: number, y: number) => { player.x = x; player.y = y; player.vx = 0; player.vy = 0; target = null; },
             restock: () => {
                 nodes.forEach((n) => {
                     if (n.lvl === live.current.lvl) n.taken = false;
@@ -1937,6 +1939,16 @@ export function App() {
     }, []);
 
     const nearNode = ALL_NODES.find((n) => n.id === near) || null;
+    const sceneSourceNodes = game.current?.nodes || ALL_NODES;
+    const sceneNodes = useMemo(
+        () => sceneSourceNodes.filter((n) =>
+            (n.lvl === undefined || n.lvl === 0 || n.lvl === lvl || doneLv.includes(n.lvl))
+            && Math.hypot(n.x - CENTER.x, n.y - CENTER.y) < 1550
+        ),
+        [sceneSourceNodes, lvl, doneLv, inv, inv2, herb, gatherHits, step, near],
+    );
+    const sceneInteract = useCallback((id: string) => act(id), [act]);
+    const sceneMove = useCallback((x: number, y: number) => game.current?.syncPosition(x, y), []);
 
     const drink = () => {
         setNeeds((n) => ({ ...n, water: 100 }));
@@ -1944,14 +1956,16 @@ export function App() {
         snd.collect();
     };
 
-    const act = () => {
-        const waterNode = nearNode && nearNode.kind === 'water' && !nearNode.item ? nearNode : null;
-        if (waterNode || (!near && atWater)) {
+    const act = (targetId?: string) => {
+        const activeNear = targetId ?? near;
+        const activeNode = activeNear ? ALL_NODES.find((n) => n.id === activeNear) || null : nearNode;
+        const waterNode = activeNode && activeNode.kind === 'water' && !activeNode.item ? activeNode : null;
+        if (waterNode || (!activeNear && atWater)) {
             drink();
             return;
         }
-        if (!near) return;
-        const node = game.current?.nodes.find((n) => n.id === near);
+        if (!activeNear) return;
+        const node = game.current?.nodes.find((n) => n.id === activeNear);
         if (!node) return;
 
         if (node.kind === 'climb') {
@@ -2778,7 +2792,7 @@ export function App() {
             <div className="isl-frame" ref={wrapRef}>
                 <canvas ref={canvasRef} className="isl-canvas" />
                 <button type="button" className="isl-3d-launch" onClick={() => setShow3DPreview(true)}>ادخل عالم 3D</button>
-                {show3DPreview && <Island3DPreview onClose={() => setShow3DPreview(false)} />}
+                {show3DPreview && <Island3DPreview onClose={() => setShow3DPreview(false)} nodes={sceneNodes} landmarks={LANDMARKS} playerStart={START} builtCount={built.length} onInteract={sceneInteract} onPlayerMove={sceneMove} />}
                             <div className={`isl-hud${hudMin ? ' is-min' : ''}`}>
                                 <div className="isl-hud-row isl-toggle-row">
                                     <button
