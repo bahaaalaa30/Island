@@ -1,203 +1,47 @@
-import React, { useEffect, useRef } from 'react';
-
-type V3 = [number, number, number];
-type Color = [number, number, number];
-
-const vertexShader = `
-attribute vec3 aPosition;
-attribute vec3 aNormal;
-attribute vec3 aColor;
-uniform mat4 uMvp;
-uniform mat4 uModel;
-varying vec3 vNormal;
-varying vec3 vColor;
-void main() {
-  gl_Position = uMvp * vec4(aPosition, 1.0);
-  vNormal = mat3(uModel) * aNormal;
-  vColor = aColor;
-}`;
-const fragmentShader = `
-precision mediump float;
-varying vec3 vNormal;
-varying vec3 vColor;
-void main() {
-  vec3 n = normalize(vNormal);
-  vec3 light = normalize(vec3(-0.45, 0.85, 0.55));
-  float diffuse = max(dot(n, light), 0.0);
-  float shade = 0.62 + diffuse * 0.42;
-  gl_FragColor = vec4(vColor * shade, 1.0);
-}`;
-
-function mat4Multiply(a: Float32Array, b: Float32Array) {
-  const o = new Float32Array(16);
-  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
-    o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
-  return o;
-}
-function perspective(fov: number, aspect: number, near: number, far: number) {
-  const f = 1 / Math.tan(fov / 2), nf = 1 / (near - far);
-  return new Float32Array([f / aspect,0,0,0, 0,f,0,0, 0,0,(far + near) * nf,-1, 0,0,2 * far * near * nf,0]);
-}
-function lookAt(eye: V3, center: V3, up: V3) {
-  const norm = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0]/l,v[1]/l,v[2]/l]; };
-  const cross = (a: V3,b: V3): V3 => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-  const sub = (a: V3,b: V3): V3 => [a[0]-b[0],a[1]-b[1],a[2]-b[2]];
-  const z=norm(sub(eye,center)), x=norm(cross(up,z)), y=cross(z,x);
-  return new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-(x[0]*eye[0]+x[1]*eye[1]+x[2]*eye[2]),-(y[0]*eye[0]+y[1]*eye[1]+y[2]*eye[2]),-(z[0]*eye[0]+z[1]*eye[1]+z[2]*eye[2]),1]);
-}
-function shader(gl: WebGLRenderingContext, type: number, source: string) {
-  const s=gl.createShader(type)!; gl.shaderSource(s,source); gl.compileShader(s);
-  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)||'Shader compile failed');
-  return s;
-}
-function addTriangle(out: number[], a: V3,b: V3,c: V3,color: Color) {
-  const ab:V3=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], ac:V3=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
-  const n:V3=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]];
-  const l=Math.hypot(...n)||1, nn=n.map(v=>v/l) as V3;
-  for(const p of [a,b,c]) out.push(...p,...nn,...color);
-}
-function addSphere(out:number[], center:V3, scale:V3, color:Color, bands=9, segments=14) {
-  for(let y=0;y<bands;y++) for(let x=0;x<segments;x++) {
-    const point=(u:number,v:number):V3=>{const th=u*Math.PI*2, ph=v*Math.PI; return [center[0]+Math.cos(th)*Math.sin(ph)*scale[0],center[1]+Math.cos(ph)*scale[1],center[2]+Math.sin(th)*Math.sin(ph)*scale[2]];};
-    const a=point(x/segments,y/bands),b=point((x+1)/segments,y/bands),c=point((x+1)/segments,(y+1)/bands),d=point(x/segments,(y+1)/bands);
-    addTriangle(out,a,b,c,color); addTriangle(out,a,c,d,color);
-  }
-}
-function addCone(out:number[], x:number,z:number,y:number,r:number,h:number,color:Color,sides=8) {
-  const tip:V3=[x,y+h,z], base:V3[]=[];
-  for(let i=0;i<sides;i++){const a=i/sides*Math.PI*2;base.push([x+Math.cos(a)*r,y,z+Math.sin(a)*r]);}
-  for(let i=0;i<sides;i++) addTriangle(out,base[i],base[(i+1)%sides],tip,color);
-}
-function addCylinder(out:number[],x:number,z:number,y:number,r:number,h:number,color:Color,sides=9) {
-  for(let i=0;i<sides;i++){const a=i/sides*Math.PI*2,b=(i+1)/sides*Math.PI*2;
-    const p1:V3=[x+Math.cos(a)*r,y,z+Math.sin(a)*r],p2:V3=[x+Math.cos(b)*r,y,z+Math.sin(b)*r],p3:V3=[p2[0],y+h,p2[2]],p4:V3=[p1[0],y+h,p1[2]];
-    addTriangle(out,p1,p2,p3,color);addTriangle(out,p1,p3,p4,color);
-  }
-}
-function createIslandGeometry() {
-  const data:number[]=[];
-  addSphere(data,[0,-0.3,0],[7.7,1.1,6.2],[0.66,0.48,0.27],12,28);
-  addSphere(data,[0,0.05,0],[7.15,0.95,5.7],[0.79,0.69,0.43],12,28);
-  addSphere(data,[0,0.18,0],[6.45,0.88,5.05],[0.30,0.52,0.28],12,28);
-  addSphere(data,[-1.4,0.65,-1.2],[2.5,1.3,2.1],[0.25,0.45,0.25],9,18);
-  addSphere(data,[1.5,0.32,1.3],[2.8,0.62,2.2],[0.35,0.57,0.30],8,18);
-  // Shallow lagoon and a pale sandy cove
-  addSphere(data,[2.2,0.27,-0.8],[1.15,0.09,0.8],[0.22,0.67,0.72],8,18);
-  addSphere(data,[-3.0,0.25,2.0],[1.7,0.08,0.55],[0.88,0.76,0.52],6,18);
-  const trees:[number,number,number][]=[[-4,-2,1],[-3.6,-3.1,.85],[-2.3,-3.6,1.1],[-1,-3.8,.9],[.5,-3.6,1.05],[2.5,-2.9,.9],[4,-1.7,1.1],[4,1,.85],[2.8,3.1,1],[-2.7,3.2,.9],[-4,1.3,1.05],[-.7,1.8,.8]];
-  for(const [x,z,s] of trees){addCylinder(data,x,z,.35,.13*s,.9*s,[.36,.22,.12],7);addCone(data,x,z,.75*s,.72*s,1.55*s,[.13,.39,.22],9);addCone(data,x,z,1.45*s,.53*s,1.15*s,[.19,.49,.25],9);}
-  const rocks:[number,number,number][]=[[-5,-.5,.65],[-4.8,2.5,.5],[4.8,2.4,.6],[1.3,-1.8,.48],[-1.5,3.9,.55]];
-  for(const [x,z,s] of rocks) addSphere(data,[x,.45*s,z],[.58*s,.48*s,.52*s],[.43,.46,.43],5,8);
-  // Ocean floor and stylized distant water plane
-  addSphere(data,[0,-1.65,0],[28,.22,24],[.055,.36,.49],5,24);
-  return new Float32Array(data);
-}
-
-function createPlayerGeometry() {
-  const data:number[]=[];
-  // A simple stylized survivor: boots, tunic, arms and head.
-  addSphere(data,[0,.34,0],[.24,.34,.19],[.73,.43,.24],8,12);
-  addSphere(data,[0,.78,0],[.22,.25,.2],[.82,.65,.43],8,12);
-  addSphere(data,[-.27,.43,0],[.09,.25,.1],[.78,.58,.38],7,10);
-  addSphere(data,[.27,.43,0],[.09,.25,.1],[.78,.58,.38],7,10);
-  addSphere(data,[-.11,.08,0],[.09,.16,.11],[.18,.22,.23],7,10);
-  addSphere(data,[.11,.08,0],[.09,.16,.11],[.18,.22,.23],7,10);
-  addSphere(data,[0,1.08,0],[.19,.2,.18],[.55,.32,.2],8,12);
-  return new Float32Array(data);
-}
-
-export function Island3DPreview({ onClose }: { onClose: () => void }) {
-  const canvasRef=useRef<HTMLCanvasElement>(null);
-  const stickRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    const canvas=canvasRef.current; if(!canvas) return;
-    const gl=canvas.getContext('webgl',{antialias:true,alpha:false,powerPreference:'high-performance'});
-    if(!gl) return;
-    let program:WebGLProgram;
-    try {
-      program=gl.createProgram()!;
-      gl.attachShader(program,shader(gl,gl.VERTEX_SHADER,vertexShader));
-      gl.attachShader(program,shader(gl,gl.FRAGMENT_SHADER,fragmentShader));
-      gl.linkProgram(program);
-      if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program)||'Program link failed');
-    } catch { return; }
-    const vertices=createIslandGeometry(), buffer=gl.createBuffer()!;
-    const playerVertices=createPlayerGeometry(), playerBuffer=gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER,buffer); gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER,playerBuffer); gl.bufferData(gl.ARRAY_BUFFER,playerVertices,gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-    gl.useProgram(program);
-    const stride=9*4, pos=gl.getAttribLocation(program,'aPosition'), normal=gl.getAttribLocation(program,'aNormal'), color=gl.getAttribLocation(program,'aColor');
-    gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);
-    gl.enableVertexAttribArray(normal);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,stride,12);
-    gl.enableVertexAttribArray(color);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);
-    const mvpLoc=gl.getUniformLocation(program,'uMvp'), modelLoc=gl.getUniformLocation(program,'uModel');
-    const model=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
-    gl.uniformMatrix4fv(modelLoc,false,model);
-    gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.035,.22,.31,1);
-    let raf=0, last=performance.now(), playerX=0, playerZ=1.2, inputX=0, inputZ=0;
-    const keys=new Set<string>();
-    const onKeyDown=(e:KeyboardEvent)=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d'].includes(e.key)){e.preventDefault();keys.add(e.key.toLowerCase());}};
-    const onKeyUp=(e:KeyboardEvent)=>keys.delete(e.key.toLowerCase());
-    window.addEventListener('keydown',onKeyDown);window.addEventListener('keyup',onKeyUp);
-    const stick=stickRef.current;
-    let dragging=false;
-    const updateStick=(e:PointerEvent)=>{
-      if(!dragging||!stick)return;
-      const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
-      const dx=e.clientX-cx,dy=e.clientY-cy,max=r.width*.34,len=Math.hypot(dx,dy)||1,k=Math.min(1,max/len);
-      inputX=dx/Math.max(1,max);inputZ=dy/Math.max(1,max);
-      const knob=stick.querySelector<HTMLElement>('.island-3d-stick-knob');
-      if(knob)knob.style.transform=`translate(${dx*k}px,${dy*k}px)`;
-    };
-    const onStickDown=(e:PointerEvent)=>{dragging=true;stick?.setPointerCapture(e.pointerId);updateStick(e);};
-    const onStickMove=(e:PointerEvent)=>updateStick(e);
-    const onStickUp=()=>{dragging=false;inputX=0;inputZ=0;const knob=stick?.querySelector<HTMLElement>('.island-3d-stick-knob');if(knob)knob.style.transform='translate(0,0)';};
-    stick?.addEventListener('pointerdown',onStickDown);stick?.addEventListener('pointermove',onStickMove);stick?.addEventListener('pointerup',onStickUp);stick?.addEventListener('pointercancel',onStickUp);
-    const draw=(now:number)=>{
-      const dpr=Math.min(1.6,window.devicePixelRatio||1),w=Math.max(1,Math.floor(canvas.clientWidth*dpr)),h=Math.max(1,Math.floor(canvas.clientHeight*dpr));
-      if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-      gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      const dt=Math.min(.04,(now-last)/1000);last=now;
-      const keyX=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
-      const keyZ=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0);
-      const mx=inputX||keyX,mz=inputZ||keyZ,mag=Math.hypot(mx,mz)||1,speed=3.2;
-      playerX+=mx/mag*speed*dt;playerZ+=mz/mag*speed*dt;
-      const radius=Math.hypot(playerX,playerZ);if(radius>4.35){playerX=playerX/radius*4.35;playerZ=playerZ/radius*4.35;}
-      // Keep the island camera fixed: movement must move the character, not spin the whole world.
-      const eye:V3=[10,13,17];
-      const view=lookAt(eye,[0,.1,0],[0,1,0]),proj=perspective(1.12,w/h,.1,100);
-      const viewProjection=mat4Multiply(proj,view);
-      gl.uniformMatrix4fv(mvpLoc,false,viewProjection);
-      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-      gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);
-      gl.drawArrays(gl.TRIANGLES,0,vertices.length/9);
-      // Place the survivor at the actual movement coordinates. Previously the model
-      // stayed at (0,0,0), which made it appear missing while the camera orbited.
-      const playerModel=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,playerX,0,playerZ,1]);
-      gl.uniformMatrix4fv(modelLoc,false,playerModel);
-      gl.uniformMatrix4fv(mvpLoc,false,mat4Multiply(viewProjection,playerModel));
-      gl.bindBuffer(gl.ARRAY_BUFFER,playerBuffer);
-      gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);
-      gl.drawArrays(gl.TRIANGLES,0,playerVertices.length/9);
-      gl.uniformMatrix4fv(modelLoc,false,model);
-      raf=requestAnimationFrame(draw);
-    };
-    raf=requestAnimationFrame(draw);
-    return ()=>{
-      cancelAnimationFrame(raf);window.removeEventListener('keydown',onKeyDown);window.removeEventListener('keyup',onKeyUp);
-      stick?.removeEventListener('pointerdown',onStickDown);stick?.removeEventListener('pointermove',onStickMove);stick?.removeEventListener('pointerup',onStickUp);stick?.removeEventListener('pointercancel',onStickUp);
-      gl.deleteBuffer(buffer);gl.deleteBuffer(playerBuffer);gl.deleteProgram(program);
-    };
-  },[]);
-  return <div className="island-3d-preview">
-    <canvas ref={canvasRef} aria-label="مشهد ثلاثي الأبعاد للجزيرة" />
-    <div className="island-3d-title"><strong>Island 3D</strong><span>المشهد الأول · جزيرة مجهولة</span></div>
-    <button type="button" className="island-3d-close" onClick={onClose}>رجوع للنسخة الحالية ×</button>
-    <div className="island-3d-controls" aria-label="أدوات الحركة">
-      <div ref={stickRef} className="island-3d-stick" aria-label="عصا تحكم للحركة"><span className="island-3d-stick-knob" /></div>
-      <span className="island-3d-control-help">حرّك الشخصية · الأسهم أو WASD</span>
-    </div>
-    <div className="island-3d-hint">نموذج حركة ثلاثي الأبعاد أولي</div>
-  </div>;
+import React, { useEffect, useRef, useState } from 'react';
+import type { WorldNode, Landmark } from '../game/types';
+import { CENTER } from '../render/world';
+type V3=[number,number,number];type Color=[number,number,number];type Point={x:number;y:number};
+type Props={onClose:()=>void;nodes:WorldNode[];landmarks:Landmark[];playerStart:Point;builtCount:number;onInteract:(id:string)=>void;onPlayerMove:(x:number,y:number)=>void};
+const vs=`attribute vec3 aPosition;attribute vec3 aNormal;attribute vec3 aColor;uniform mat4 uMvp;uniform mat4 uModel;varying vec3 vNormal;varying vec3 vColor;void main(){gl_Position=uMvp*vec4(aPosition,1.);vNormal=mat3(uModel)*aNormal;vColor=aColor;}`;
+const fs=`precision mediump float;varying vec3 vNormal;varying vec3 vColor;void main(){vec3 n=normalize(vNormal);vec3 l=normalize(vec3(-.45,.85,.55));float d=max(dot(n,l),0.);gl_FragColor=vec4(vColor*(.58+d*.48),1.);}`;
+function mul(a:Float32Array,b:Float32Array){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o;}
+function persp(f:number,as:number,n:number,z:number){const t=1/Math.tan(f/2),nf=1/(n-z);return new Float32Array([t/as,0,0,0,0,t,0,0,0,0,(z+n)*nf,-1,0,0,2*z*n*nf,0]);}
+function look(e:V3,c:V3,u:V3){const norm=(v:V3):V3=>{const l=Math.hypot(...v)||1;return[v[0]/l,v[1]/l,v[2]/l];},cross=(a:V3,b:V3):V3=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],sub=(a:V3,b:V3):V3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],z=norm(sub(e,c)),x=norm(cross(u,z)),y=cross(z,x);return new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-(x[0]*e[0]+x[1]*e[1]+x[2]*e[2]),-(y[0]*e[0]+y[1]*e[1]+y[2]*e[2]),-(z[0]*e[0]+z[1]*e[1]+z[2]*e[2]),1]);}
+function sh(gl:WebGLRenderingContext,t:number,s:string){const o=gl.createShader(t)!;gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o)||'shader');return o;}
+function tri(o:number[],a:V3,b:V3,c:V3,k:Color){const u:V3=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v:V3=[c[0]-a[0],c[1]-a[1],c[2]-a[2]],n:V3=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n)||1,nn=n.map(x=>x/l) as V3;for(const p of[a,b,c])o.push(...p,...nn,...k);}
+function ball(o:number[],c:V3,s:V3,k:Color,b=8,q=12){for(let y=0;y<b;y++)for(let x=0;x<q;x++){const p=(u:number,v:number):V3=>{const a=u*Math.PI*2,t=v*Math.PI;return[c[0]+Math.cos(a)*Math.sin(t)*s[0],c[1]+Math.cos(t)*s[1],c[2]+Math.sin(a)*Math.sin(t)*s[2]];},a=p(x/q,y/b),d=p((x+1)/q,y/b),e=p((x+1)/q,(y+1)/b),f=p(x/q,(y+1)/b);tri(o,a,d,e,k);tri(o,a,e,f,k);}}
+function cone(o:number[],x:number,z:number,y:number,r:number,h:number,k:Color,n=8){const top:V3=[x,y+h,z],v:V3[]=[];for(let i=0;i<n;i++){const a=i/n*Math.PI*2;v.push([x+Math.cos(a)*r,y,z+Math.sin(a)*r]);}for(let i=0;i<n;i++)tri(o,v[i],v[(i+1)%n],top,k);}
+function cyl(o:number[],x:number,z:number,y:number,r:number,h:number,k:Color,n=8){for(let i=0;i<n;i++){const a=i/n*Math.PI*2,b=(i+1)/n*Math.PI*2,p:V3=[x+Math.cos(a)*r,y,z+Math.sin(a)*r],q:V3=[x+Math.cos(b)*r,y,z+Math.sin(b)*r],u:V3=[q[0],y+h,q[2]],v:V3=[p[0],y+h,p[2]];tri(o,p,q,u,k);tri(o,p,u,v,k);}}
+function block(o:number[],x:number,z:number,y:number,w:number,h:number,d:number,k:Color){const x0=x-w/2,x1=x+w/2,z0=z-d/2,z1=z+d/2,y1=y+h,f:V3[][]=[[[x0,y,z0],[x1,y,z0],[x1,y1,z0],[x0,y1,z0]],[[x0,y,z1],[x1,y,z1],[x1,y1,z1],[x0,y1,z1]],[[x0,y,z0],[x0,y,z1],[x0,y1,z1],[x0,y1,z0]],[[x1,y,z0],[x1,y,z1],[x1,y1,z1],[x1,y1,z0]]];for(const a of f){tri(o,a[0],a[1],a[2],k);tri(o,a[0],a[2],a[3],k);}}
+function wp(p:Point):V3{return[(p.x-CENTER.x)*.00365,0,(p.y-CENTER.y)*.00365];}
+function col(n:WorldNode):Color{const map:Record<string,Color>={flint:[.58,.62,.64],pyrite:[.82,.65,.22],limestone:[.78,.75,.61],clay:[.64,.35,.22],pebble:[.43,.46,.43],'grass-dry':[.72,.61,.28],'grass-wet':[.22,.49,.27],herb:[.24,.59,.29],'leaves-dry':[.65,.48,.22],'leaves-wet':[.23,.43,.24],wood:[.43,.25,.13],water:[.18,.59,.76],core:[.65,.69,.72],fire:[.95,.35,.08],climb:[.58,.39,.2],farm:[.35,.56,.27],cavemouth:[.23,.24,.26],orevein:[.55,.49,.35],gen:[.55,.63,.7]};return map[n.kind]||[.5,.55,.5];}
+function world(nodes:WorldNode[],lms:Landmark[],built:number){const o:number[]=[];
+ ball(o,[0,-.62,0],[5.25,.9,6.55],[.48,.31,.17],10,32);ball(o,[0,-.34,0],[5.12,.72,6.38],[.83,.68,.43],10,32);ball(o,[0,-.12,0],[4.82,.58,6.02],[.34,.55,.29],12,32);
+ ball(o,[-2.2,.15,-2.5],[1.7,.72,1.7],[.27,.43,.25],9,18);ball(o,[2.1,-.02,.7],[1.5,.22,1.4],[.37,.58,.31],8,18);ball(o,[1.06,-.01,.72],[.82,.08,.58],[.22,.61,.68],8,18);
+ const trees:[number,number,number][]=[];let seed=17;const rnd=()=>{seed=seed*16807%2147483647;return seed/2147483647;};for(let i=0;i<64;i++){const a=rnd()*Math.PI*2,r=1.15+rnd()*3.2;trees.push([Math.cos(a)*r,Math.sin(a)*r*1.12,.72+rnd()*.55]);}for(const[x,z,s]of trees){cyl(o,x,z,-.08,.09*s,.62*s,[.34,.21,.12]);cone(o,x,z,.34*s,.43*s,1.02*s,[.12,.36,.2]);cone(o,x,z,.78*s,.33*s,.83*s,[.17,.45,.23]);}
+ for(let i=0;i<25;i++){const a=i*2.399,r=2.4+(i%5)*.38;ball(o,[Math.cos(a)*r,.02,Math.sin(a)*r*1.1],[.2,.17,.21],[.43,.46,.42],5,8);}
+ for(const lm of lms){const p=wp(lm),x=p[0],z=p[2];if(lm.kind==='spring')ball(o,[x,.02,z],[.42,.12,.34],[.29,.65,.76]);else if(lm.kind==='bigtree'){cyl(o,x,z,-.08,.25,1.2,[.34,.2,.1]);ball(o,[x,1.15,z],[.95,1.15,.9],[.13,.4,.2]);}else if(lm.kind==='cave'){ball(o,[x,.28,z],[.85,.62,.7],[.42,.44,.43]);ball(o,[x,.02,z+.48],[.32,.38,.08],[.06,.08,.09]);}else if(lm.kind==='wreck'){block(o,x,z,.02,1.05,.22,.35,[.39,.24,.13]);block(o,x-.18,z+.18,.12,.7,.16,.18,[.48,.3,.16]);}else if(lm.kind==='reeds'){for(let i=0;i<7;i++)cyl(o,x+(i-3)*.11,z+(i%2)*.1,0,.025,.85,[.39,.53,.25]);}else ball(o,[x,.15,z],[.55,.35,.5],[.43,.52,.39]);}
+ cyl(o,0,0,-.02,.42,.18,[.34,.22,.13],12);ball(o,[0,.19,0],[.31,.18,.31],[.25,.19,.13]);for(let i=0;i<Math.min(6,built);i++){const a=i/Math.max(1,Math.min(6,built))*Math.PI*2,x=Math.cos(a)*1.25,z=Math.sin(a)*1.25;block(o,x,z,.02,.72,.48,.62,[.57,.39,.24]);cone(o,x,z,.5,.52,.56,[.43,.2,.15],4);}
+ for(const n of nodes){if(n.taken)continue;const p=wp(n),x=p[0],z=p[2],k=col(n);if(n.kind==='fire'){cyl(o,x,z,-.02,.34,.16,[.29,.2,.13]);for(let i=0;i<3;i++)cyl(o,x+(i-1)*.13,z,-.01,.045,.48,[.42,.24,.12]);cone(o,x,z,.1,.18,.58,[.96,.36,.07]);}else if(['herb','grass-dry','grass-wet','leaves-dry','leaves-wet'].includes(n.kind)){for(let i=0;i<4;i++)cone(o,x+(i-1.5)*.08,z+(i%2)*.06,.02,.075,.34,k,5);}else if(n.kind==='wood'){cyl(o,x,z,0,.11,.68,k);ball(o,[x,.58,z],[.42,.28,.4],[.16,.39,.19]);}else if(n.kind==='water')ball(o,[x,.04,z],[.42,.08,.3],[.18,.58,.72]);else if(n.kind==='cavemouth')ball(o,[x,.22,z],[.55,.42,.5],[.38,.4,.4]);else if(n.kind==='farm')block(o,x,z,.02,.8,.06,.6,[.38,.27,.14]);else if(n.kind==='climb')block(o,x,z,.02,.12,.8,.12,[.48,.31,.17]);else{ball(o,[x,.18,z],[.2,.19,.2],k,7,9);if(n.kind==='gen')cone(o,x,z,.3,.18,.3,k,6);}}
+ ball(o,[0,-1.52,0],[26,.18,27],[.045,.28,.4],5,28);return new Float32Array(o);}
+function person(){const o:number[]=[];ball(o,[0,.25,0],[.22,.24,.18],[.2,.28,.48]);ball(o,[0,.59,0],[.25,.32,.19],[.75,.39,.19]);ball(o,[-.29,.53,0],[.09,.25,.1],[.75,.55,.36]);ball(o,[.29,.53,0],[.09,.25,.1],[.75,.55,.36]);ball(o,[0,.98,0],[.19,.2,.18],[.63,.4,.25]);ball(o,[0,.99,.16],[.115,.075,.055],[.8,.64,.45]);cyl(o,-.11,0,.02,.075,.22,[.14,.17,.2],7);cyl(o,.11,0,.02,.075,.22,[.14,.17,.2],7);return new Float32Array(o);}
+function project(m:Float32Array,p:V3,w:number,h:number){const x=p[0],y=p[1],z=p[2],cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13],cw=m[3]*x+m[7]*y+m[11]*z+m[15];if(cw<=0)return null;return{x:(cx/cw*.5+.5)*w,y:(1-(cy/cw*.5+.5))*h};}
+export function Island3DPreview({onClose,nodes,landmarks,playerStart,builtCount,onInteract,onPlayerMove}:Props){
+ const canvasRef=useRef<HTMLCanvasElement>(null),stickRef=useRef<HTMLDivElement>(null);const [near,setNear]=useState<WorldNode|null>(null),[zoom,setZoom]=useState(9.5),zoomRef=useRef(zoom);zoomRef.current=zoom;const cb=useRef({onInteract,onPlayerMove});cb.current={onInteract,onPlayerMove};
+ useEffect(()=>{const canvas=canvasRef.current;if(!canvas)return;const gl=canvas.getContext('webgl',{antialias:true,alpha:false,powerPreference:'high-performance'});if(!gl)return;let program:WebGLProgram;try{program=gl.createProgram()!;gl.attachShader(program,sh(gl,gl.VERTEX_SHADER,vs));gl.attachShader(program,sh(gl,gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program)||'link');}catch{return;}
+ const terrain=world(nodes,landmarks,builtCount),avatar=person(),wb=gl.createBuffer()!,pb=gl.createBuffer()!;gl.bindBuffer(gl.ARRAY_BUFFER,wb);gl.bufferData(gl.ARRAY_BUFFER,terrain,gl.STATIC_DRAW);gl.bindBuffer(gl.ARRAY_BUFFER,pb);gl.bufferData(gl.ARRAY_BUFFER,avatar,gl.STATIC_DRAW);gl.useProgram(program);const stride=36,pos=gl.getAttribLocation(program,'aPosition'),nor=gl.getAttribLocation(program,'aNormal'),color=gl.getAttribLocation(program,'aColor');gl.enableVertexAttribArray(pos);gl.enableVertexAttribArray(nor);gl.enableVertexAttribArray(color);const mvp=gl.getUniformLocation(program,'uMvp'),model=gl.getUniformLocation(program,'uModel'),id=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.clearColor(.035,.2,.28,1);
+ const start=wp(playerStart);let px=start[0],pz=start[2],ix=0,iz=0,last=performance.now(),raf=0,dragging=false;const keys=new Set<string>(),stick=stickRef.current;
+ const kd=(e:KeyboardEvent)=>{const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){keys.add(k);e.preventDefault();}},ku=(e:KeyboardEvent)=>keys.delete(e.key.toLowerCase());window.addEventListener('keydown',kd);window.addEventListener('keyup',ku);
+ const update=(e:PointerEvent)=>{if(!dragging||!stick)return;const r=stick.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2,max=r.width*.34,len=Math.hypot(dx,dy)||1,k=Math.min(1,max/len);ix=dx/max;iz=dy/max;const knob=stick.querySelector<HTMLElement>('.island-3d-stick-knob');if(knob)knob.style.transform=`translate(${dx*k}px,${dy*k}px)`;},down=(e:PointerEvent)=>{dragging=true;stick?.setPointerCapture(e.pointerId);update(e);},up=()=>{dragging=false;ix=iz=0;const knob=stick?.querySelector<HTMLElement>('.island-3d-stick-knob');if(knob)knob.style.transform='translate(0,0)';};stick?.addEventListener('pointerdown',down);stick?.addEventListener('pointermove',update);stick?.addEventListener('pointerup',up);stick?.addEventListener('pointercancel',up);
+ const camera= (w:number,h:number)=>{const d=zoomRef.current,e:V3=[px+d*.62,d*.83,pz+d*.76];return mul(persp(.92,w/h,.1,100),look(e,[px,0,pz],[0,1,0]));};
+ const draw=(now:number)=>{const dpr=Math.min(1.6,window.devicePixelRatio||1),w=Math.max(1,Math.floor(canvas.clientWidth*dpr)),h=Math.max(1,Math.floor(canvas.clientHeight*dpr));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);const dt=Math.min(.04,(now-last)/1000);last=now;const kx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0),kz=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0),mx=ix||kx,mz=iz||kz,mag=Math.hypot(mx,mz)||1;if(Math.hypot(mx,mz)>.05){px+=mx/mag*2.35*dt;pz+=mz/mag*2.35*dt;}const edge=Math.hypot(px/4.45,pz/5.5);if(edge>1){px/=edge;pz/=edge;}cb.current.onPlayerMove(px/.00365+CENTER.x,pz/.00365+CENTER.y);const vp=camera(w,h);
+ gl.bindBuffer(gl.ARRAY_BUFFER,wb);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(nor,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);gl.uniformMatrix4fv(model,false,id);gl.uniformMatrix4fv(mvp,false,vp);gl.drawArrays(gl.TRIANGLES,0,terrain.length/9);
+ const pm=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,px,0,pz,1]);gl.bindBuffer(gl.ARRAY_BUFFER,pb);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(nor,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);gl.uniformMatrix4fv(model,false,pm);gl.uniformMatrix4fv(mvp,false,mul(vp,pm));gl.drawArrays(gl.TRIANGLES,0,avatar.length/9);
+ let found:WorldNode|null=null,best=.78;for(const n of nodes){if(n.taken)continue;const p=wp(n),d=Math.hypot(p[0]-px,p[2]-pz);if(d<best){best=d;found=n;}}setNear(found);raf=requestAnimationFrame(draw);};
+ const click=(e:PointerEvent)=>{if(dragging)return;const r=canvas.getBoundingClientRect(),dpr=Math.min(1.6,window.devicePixelRatio||1),sx=(e.clientX-r.left)*dpr,sy=(e.clientY-r.top)*dpr,w=canvas.width,h=canvas.height,vp=camera(w,h);let chosen:WorldNode|null=null,best=42*dpr;for(const n of nodes){if(n.taken)continue;const p=project(vp,wp(n),w,h);if(!p)continue;const d=Math.hypot(p.x-sx,p.y-sy);if(d<best){best=d;chosen=n;}}if(chosen)cb.current.onInteract(chosen.id);};canvas.addEventListener('pointerup',click);
+ const wheel=(e:WheelEvent)=>{e.preventDefault();zoomRef.current=Math.max(5.8,Math.min(15,zoomRef.current+Math.sign(e.deltaY)*.65));};canvas.addEventListener('wheel',wheel,{passive:false});raf=requestAnimationFrame(draw);
+ return()=>{cancelAnimationFrame(raf);window.removeEventListener('keydown',kd);window.removeEventListener('keyup',ku);stick?.removeEventListener('pointerdown',down);stick?.removeEventListener('pointermove',update);stick?.removeEventListener('pointerup',up);stick?.removeEventListener('pointercancel',up);canvas.removeEventListener('pointerup',click);canvas.removeEventListener('wheel',wheel);gl.deleteBuffer(wb);gl.deleteBuffer(pb);gl.deleteProgram(program);};
+ },[nodes,landmarks,builtCount,playerStart]);
+ return <div className="island-3d-preview"><canvas ref={canvasRef} aria-label="عالم Island ثلاثي الأبعاد"/><div className="island-3d-title"><strong>ISLAND</strong><span>جزيرتك · استكشف واجمع وابنِ</span></div><div className="island-3d-controls"><div ref={stickRef} className="island-3d-stick"><span className="island-3d-stick-knob"/></div><span className="island-3d-control-help">حرّك الشخصية · WASD</span></div><div className="island-3d-actions">{near?<button type="button" onClick={()=>cb.current.onInteract(near.id)}>تفاعل · {near.label}</button>:<span>اقترب من مورد أو اضغط عليه لجمعه</span>}</div><div className="island-3d-zoom"><button type="button" onClick={()=>setZoom(v=>Math.max(5.8,v-.8))}>+</button><button type="button" onClick={()=>setZoom(v=>Math.min(15,v+.8))}>−</button></div><button type="button" className="island-3d-close" onClick={onClose}>رجوع للنسخة الحالية ×</button><div className="island-3d-hint">عالم 3D مرتبط بموارد اللعبة الحقيقية</div></div>;
 }
