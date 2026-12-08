@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Island3DPreview } from './render3d/Island3DPreview';
 import { Facts, FileButton } from '@instinct/files';
 import { sourceOf, placeOf } from './game/sources';
 import { RECALL_EXTRA, RECALL_BY_STEP } from './game/recall';
@@ -494,6 +495,7 @@ function KnifeIcon() {
 /* ---------------- canvas drawing ---------------- */
 
 export function App() {
+    const [show3DPreview, setShow3DPreview] = useState(false);
     const saved = useRef<SaveData | null>(loadSave()).current;
     const [inv, setInv] = useState(saved ? saved.inv : { flint: 0, pyrite: 0, grass: 0, leaves: 0 });
     const [step, setStep] = useState(saved ? saved.step : 1);
@@ -2775,6 +2777,8 @@ export function App() {
         <div className={`isl-app${bigText ? ' is-big' : ''}${calm ? ' is-calm' : ''}${!introSeen ? ' is-intro' : ''}${panel ? ' is-sheet' : ''}`} lang="ar" dir="rtl">
             <div className="isl-frame" ref={wrapRef}>
                 <canvas ref={canvasRef} className="isl-canvas" />
+                <button type="button" className="isl-3d-launch" onClick={() => setShow3DPreview(true)}>جرّب شكل 3D</button>
+                {show3DPreview && <Island3DPreview onClose={() => setShow3DPreview(false)} />}
                             <div className={`isl-hud${hudMin ? ' is-min' : ''}`}>
                                 <div className="isl-hud-row isl-toggle-row">
                                     <button
