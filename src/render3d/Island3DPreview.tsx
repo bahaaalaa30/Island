@@ -124,6 +124,8 @@ export function Island3DPreview({ onClose }: { onClose: () => void }) {
     const vertices=createIslandGeometry(), buffer=gl.createBuffer()!;
     const playerVertices=createPlayerGeometry(), playerBuffer=gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer); gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER,playerBuffer); gl.bufferData(gl.ARRAY_BUFFER,playerVertices,gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
     gl.useProgram(program);
     const stride=9*4, pos=gl.getAttribLocation(program,'aPosition'), normal=gl.getAttribLocation(program,'aNormal'), color=gl.getAttribLocation(program,'aColor');
     gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);
@@ -168,7 +170,7 @@ export function Island3DPreview({ onClose }: { onClose: () => void }) {
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
       gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);
       gl.drawArrays(gl.TRIANGLES,0,vertices.length/9);
-      gl.bindBuffer(gl.ARRAY_BUFFER,playerBuffer);gl.bufferData(gl.ARRAY_BUFFER,playerVertices,gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER,playerBuffer);
       gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);
       gl.drawArrays(gl.TRIANGLES,0,playerVertices.length/9);
       raf=requestAnimationFrame(draw);
