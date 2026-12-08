@@ -164,15 +164,23 @@ export function Island3DPreview({ onClose }: { onClose: () => void }) {
       const mx=inputX||keyX,mz=inputZ||keyZ,mag=Math.hypot(mx,mz)||1,speed=3.2;
       playerX+=mx/mag*speed*dt;playerZ+=mz/mag*speed*dt;
       const radius=Math.hypot(playerX,playerZ);if(radius>4.35){playerX=playerX/radius*4.35;playerZ=playerZ/radius*4.35;}
-      const t=now/1000, eye:V3=[playerX+Math.sin(t*.045)*14,10.5,playerZ+Math.cos(t*.045)*14];
-      const view=lookAt(eye,[playerX,.25,playerZ],[0,1,0]),proj=perspective(Math.PI/4,w/h,.1,100);
-      gl.uniformMatrix4fv(mvpLoc,false,mat4Multiply(proj,view));
+      // Keep the island camera fixed: movement must move the character, not spin the whole world.
+      const eye:V3=[10,13,17];
+      const view=lookAt(eye,[0,.1,0],[0,1,0]),proj=perspective(1.12,w/h,.1,100);
+      const viewProjection=mat4Multiply(proj,view);
+      gl.uniformMatrix4fv(mvpLoc,false,viewProjection);
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
       gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);
       gl.drawArrays(gl.TRIANGLES,0,vertices.length/9);
+      // Place the survivor at the actual movement coordinates. Previously the model
+      // stayed at (0,0,0), which made it appear missing while the camera orbited.
+      const playerModel=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,playerX,0,playerZ,1]);
+      gl.uniformMatrix4fv(modelLoc,false,playerModel);
+      gl.uniformMatrix4fv(mvpLoc,false,mat4Multiply(viewProjection,playerModel));
       gl.bindBuffer(gl.ARRAY_BUFFER,playerBuffer);
       gl.vertexAttribPointer(pos,3,gl.FLOAT,false,stride,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,stride,12);gl.vertexAttribPointer(color,3,gl.FLOAT,false,stride,24);
       gl.drawArrays(gl.TRIANGLES,0,playerVertices.length/9);
+      gl.uniformMatrix4fv(modelLoc,false,model);
       raf=requestAnimationFrame(draw);
     };
     raf=requestAnimationFrame(draw);
